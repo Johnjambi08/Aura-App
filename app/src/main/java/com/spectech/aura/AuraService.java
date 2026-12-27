@@ -1,4 +1,4 @@
-package com.aura.assistant;
+package com.spectech.aura;
 import android.app.*;
 import android.content.*;
 import android.content.pm.*;
