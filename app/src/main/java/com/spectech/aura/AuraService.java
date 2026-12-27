@@ -1,172 +1,107 @@
 package com.spectech.aura;
-import android.app.*;
+import android.Manifest;
+import android.app.Activity;
 import android.content.*;
-import android.content.pm.ServiceInfo;
+import android.content.pm.PackageManager;
+import android.graphics.*;
+import android.net.Uri;
 import android.os.*;
-import android.speech.*;
-import android.speech.tts.*;
-import java.io.*;
-import java.net.*;
-import java.text.SimpleDateFormat;
-import java.util.*;
-public class AuraService extends Service implements RecognitionListener, TextToSpeech.OnInitListener {
-    SpeechRecognizer sr;
-    TextToSpeech tts;
-    Handler h = new Handler(Looper.getMainLooper());
-    boolean awake = true, speaking = false, ready = false;
-    public IBinder onBind(Intent i) { return null; }
-    public void onCreate() {
-        super.onCreate();
-        NotificationChannel ch = new NotificationChannel("aura", "Aura", NotificationManager.IMPORTANCE_LOW);
-        getSystemService(NotificationManager.class).createNotificationChannel(ch);
-        Notification n = new Notification.Builder(this, "aura")
-            .setContentTitle("Aura is listening")
-            .setContentText("Say Aura to wake her")
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now).build();
-        if (Build.VERSION.SDK_INT >= 29)
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-        else startForeground(1, n);
-        tts = new TextToSpeech(this, this);
-        sr = SpeechRecognizer.createSpeechRecognizer(this);
-        sr.setRecognitionListener(this);
-        h.postDelayed(this::listen, 800);
-    }
-    public int onStartCommand(Intent i, int f, int id) { awake = true; return START_STICKY; }
-    public void onInit(int s) {
-        ready = s == TextToSpeech.SUCCESS;
-        if (ready) {
-            tts.setLanguage(Locale.US);
-            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                public void onStart(String id) {}
-                public void onError(String id) { done(); }
-                public void onDone(String id) { done(); }
-                void done() { speaking = false; awake = false; send("status", "Say Aura"); h.postDelayed(() -> listen(), 400); }
-            });
-        }
-    }
-    void listen() {
-        if (speaking || sr == null) return;
-        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-        try { sr.startListening(i); } catch (Exception e) { h.postDelayed(this::listen, 1000); }
-    }
-    void send(String k, String v) {
-        Intent i = new Intent("AURA_UPDATE"); i.setPackage(getPackageName());
-        i.putExtra(k, v); sendBroadcast(i);
-    }
-    void wakeScreen() {
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        PowerManager.WakeLock wl = pm.newWakeLock(
-            PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "Aura:Wake");
-        wl.acquire(6000);
-        Intent open = new Intent(this, MainActivity.class);
-        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent pi = PendingIntent.getActivity(this, 2, open,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification n = new Notification.Builder(this, "aura")
-            .setContentTitle("Aura").setContentText("Listening")
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setFullScreenIntent(pi, true).setContentIntent(pi).build();
-        getSystemService(NotificationManager.class).notify(2, n);
-        try { startActivity(open); } catch (Exception e) {}
-    }
-    public void onPartialResults(Bundle b) {
-        ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (r != null && !r.isEmpty() && (awake || r.get(0).toLowerCase().contains("aura")))
-            send("you", r.get(0));
-    }
-    public void onResults(Bundle b) {
-        ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (r == null || r.isEmpty()) { h.postDelayed(this::listen, 300); return; }
-        String said = r.get(0).trim();
-        String s = said.toLowerCase(Locale.US);
-        if (!awake && !s.contains("aura") && !s.contains("ora")) {
-            h.postDelayed(this::listen, 300); return;
-        }
-        awake = true; wakeScreen(); send("you", said); send("status", "Aura");
-        String cmd = s.replace("aura", "").replace("ora", "").trim();
-        if (cmd.length() < 2) { say("Yes, I am here. What do you need?"); return; }
-        reply(cmd, said);
-    }
-    void reply(String s, String said) {
-        if (s.contains("hello") || s.equals("hi")) say("Hello, good to hear you. How can I help?");
-        else if (s.contains("time")) say("It is " +
-            new SimpleDateFormat("h:mm a", Locale.US).format(new Date()));
-        else if (s.contains("date") || s.contains("what day")) say("Today is " +
-            new SimpleDateFormat("EEEE, d MMMM", Locale.US).format(new Date()));
-        else if (s.contains("turn on") || s.contains("wake")) say("I am awake now. What next?");
-        else if (s.contains("who are you") || s.contains("your name")) say("I am Aura, your smart assistant.");
-        else if (s.contains("thank")) say("You are welcome.");
-        else if (s.contains("bye") || s.contains("sleep")) say("Okay, I will wait quietly. Call Aura when you need me.");
-        else if (s.contains("whatsapp")) openApp("com.whatsapp", "WhatsApp");
-        else if (s.contains("tiktok")) openApp("com.zhiliaoapp.musically", "TikTok");
-        else if (s.contains("youtube")) openApp("com.google.android.youtube", "YouTube");
-        else if (s.contains("chrome")) openApp("com.android.chrome", "Chrome");
-        else if (s.contains("camera")) openApp("com.android.camera", "Camera");
-        else if (s.contains("music") || s.contains("boomplay")) openApp("com.afmobi.boomplayer", "Boomplay");
-        else if (s.contains("settings")) openApp("com.android.settings", "Settings");
-        else askOnline(said);
-    }
-    void askOnline(String question) {
-        speaking = true;
-        send("status", "Thinking");
-        send("aura", "Thinking...");
-        try { sr.stopListening(); } catch (Exception e) {}
-        new Thread(() -> {
-            String answer;
-            try {
-                String prompt = "You are Aura, a friendly voice assistant in Kenya. "
-                    + "Answer in 2 to 3 short spoken sentences. No lists, no markdown. Question: " + question;
-                URL url = new URL("https://text.pollinations.ai/"
-                    + URLEncoder.encode(prompt, "UTF-8") + "?model=openai");
-                HttpURLConnection c = (HttpURLConnection) url.openConnection();
-                c.setConnectTimeout(20000); c.setReadTimeout(30000);
-                BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-                StringBuilder sb = new StringBuilder(); String line;
-                while ((line = br.readLine()) != null) sb.append(line).append(" ");
-                answer = sb.toString().replace("*", "").replace("#", "").trim();
-                if (answer.length() > 700) answer = answer.substring(0, 700);
-                if (answer.isEmpty()) answer = "I could not get an answer. Try asking again.";
-            } catch (Exception e) {
-                answer = "I need internet for that question. Check your data or WiFi, then ask again.";
+import android.provider.Settings;
+import android.view.*;
+import android.widget.*;
+public class MainActivity extends Activity {
+    TextView status, chat;
+    ScrollView scroll;
+    Cloud cloud;
+    String lastYou = "", lastAura = "";
+    BroadcastReceiver receiver = new BroadcastReceiver() {
+        public void onReceive(Context c, Intent i) {
+            if (i.hasExtra("status")) status.setText(i.getStringExtra("status"));
+            if (i.hasExtra("you")) {
+                String v = i.getStringExtra("you");
+                if (!v.equals(lastYou)) { lastYou = v; add("You: " + v); }
             }
-            String a = answer;
-            h.post(() -> say(a));
-        }).start();
+            if (i.hasExtra("aura")) {
+                String v = i.getStringExtra("aura");
+                if (!v.equals(lastAura)) { lastAura = v; add("Aura: " + v); }
+            }
+            cloud.level = i.getFloatExtra("level", 0f);
+        }
+    };
+    void add(String s) {
+        chat.append(s + "\n\n");
+        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
-    void openApp(String pkg, String name) {
-        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
-        if (i == null && pkg.equals("com.whatsapp"))
-            i = getPackageManager().getLaunchIntentForPackage("com.whatsapp.w4b");
-        if (i == null) { say(name + " is not installed on this phone."); return; }
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                final Intent launch = i;
-        say("Opening " + name + " now.");
-        h.postDelayed(() -> { try { startActivity(launch); } catch (Exception e) {} }, 1200);
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(50, 60, 50, 40);
+        root.setBackgroundColor(Color.rgb(5, 8, 20));
+        status = new TextView(this);
+        status.setText("Aura"); status.setTextSize(28);
+        status.setTextColor(Color.WHITE); status.setGravity(Gravity.CENTER);
+        cloud = new Cloud(this);
+        chat = new TextView(this);
+        chat.setTextSize(19); chat.setTextColor(Color.rgb(220, 235, 255));
+        chat.setPadding(20, 20, 20, 20);
+        scroll = new ScrollView(this);
+        scroll.addView(chat);
+        root.addView(status);
+        root.addView(cloud, new LinearLayout.LayoutParams(-1, 620));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        setContentView(root);
+        String[] p = Build.VERSION.SDK_INT >= 33
+            ? new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}
+            : new String[]{Manifest.permission.RECORD_AUDIO};
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(p, 1);
+        else startAura();
     }
-    void say(String text) {
-        speaking = true; send("aura", text); send("status", "Aura speaking");
-        try { sr.stopListening(); } catch (Exception e) {}
-        if (ready) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "aura1");
-        else { speaking = false; h.postDelayed(this::listen, 500); }
+    void startAura() {
+        Intent i = new Intent(this, AuraService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:" + getPackageName()))); } catch (Exception e) {}
+        }
     }
-    public void onRmsChanged(float rms) {
-        Intent i = new Intent("AURA_UPDATE"); i.setPackage(getPackageName());
-        i.putExtra("level", Math.max(0f, Math.min(1f, (rms + 2f) / 10f)));
-        sendBroadcast(i);
+    public void onRequestPermissionsResult(int r, String[] p, int[] g) {
+        if (g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) startAura();
     }
-    public void onError(int e) { if (!speaking) h.postDelayed(this::listen, 700); }
-    public void onReadyForSpeech(Bundle b) { send("status", awake ? "Listening" : "Say Aura"); }
-    public void onBeginningOfSpeech() {}
-    public void onBufferReceived(byte[] b) {}
-    public void onEndOfSpeech() {}
-    public void onEvent(int e, Bundle b) {}
-    public void onDestroy() {
-        if (sr != null) sr.destroy();
-        if (tts != null) tts.shutdown();
-        super.onDestroy();
+    protected void onResume() {
+        super.onResume();
+        IntentFilter f = new IntentFilter("AURA_UPDATE");
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, RECEIVER_NOT_EXPORTED);
+        else registerReceiver(receiver, f);
+    }
+    protected void onPause() { super.onPause(); try { unregisterReceiver(receiver); } catch (Exception e) {} }
+    static class Cloud extends View {
+        float level = 0;
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Cloud(Context c) { super(c); setLayerType(LAYER_TYPE_SOFTWARE, null); }
+        protected void onDraw(Canvas cv) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            double t = System.currentTimeMillis() / 550.0;
+            level *= 0.92f;
+            float base = Math.min(getWidth(), getHeight()) * 0.30f
+                * (1 + level * 0.45f + 0.05f * (float) Math.sin(t));
+            int[] colors = {Color.rgb(0,180,255), Color.rgb(140,80,255),
+                            Color.rgb(255,80,200), Color.rgb(0,255,220)};
+            paint.setMaskFilter(new BlurMaskFilter(base * 0.55f, BlurMaskFilter.Blur.NORMAL));
+            for (int i = 0; i < 4; i++) {
+                double a = t + i * Math.PI / 2;
+                paint.setColor(colors[i]); paint.setAlpha(150);
+                cv.drawCircle(cx + (float)Math.cos(a) * base * 0.55f,
+                    cy + (float)Math.sin(a) * base * 0.35f + (float)Math.sin(t) * 18,
+                    base * (0.75f + 0.12f * (float)Math.sin(t + i)), paint);
+            }
+            paint.setColor(Color.WHITE); paint.setAlpha(210);
+            cv.drawCircle(cx, cy + (float)Math.sin(t) * 18, base * 0.38f, paint);
+            postInvalidateDelayed(33);
+        }
     }
 }
