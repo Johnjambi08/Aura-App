@@ -3,6 +3,7 @@ package com.spectech.aura;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -18,6 +19,7 @@ import android.widget.TextView;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -102,16 +104,30 @@ public class MainActivity extends Activity {
         else speak("Sorry, " + label + " is not installed.");
     }
 
+    void openAnyApp(String cmd) {
+        String name = cmd.replace("open", "").replace("launch", "")
+            .replace("start", "").replace("app", "").trim();
+        if (name.isEmpty()) { speak("Open which app?"); return; }
+        if (name.contains("sim")) { openApp("com.android.stk", "SIM Toolkit"); return; }
+        List<ApplicationInfo> apps = getPackageManager().getInstalledApplications(0);
+        for (ApplicationInfo info : apps) {
+            String label = getPackageManager().getApplicationLabel(info).toString().toLowerCase();
+            if (label.equals(name) || label.contains(name) || name.contains(label)) {
+                Intent i = getPackageManager().getLaunchIntentForPackage(info.packageName);
+                if (i != null) {
+                    speak("Sawa, opening " + label + " now.");
+                    startActivity(i);
+                    return;
+                }
+            }
+        }
+        speak("Sorry, I cannot find " + name + " on this phone.");
+    }
+
     void handle(String cmd) {
         status.setText("You: " + cmd);
-        if (cmd.contains("tiktok")) openApp("com.zhiliaoapp.musically", "TikTok");
-        else if (cmd.contains("whatsapp")) openApp("com.whatsapp", "WhatsApp");
-        else if (cmd.contains("youtube")) openApp("com.google.android.youtube", "YouTube");
-        else if (cmd.contains("spotify")) openApp("com.spotify.music", "Spotify");
-        else if (cmd.contains("boomplay")) openApp("com.afmobi.boomplayer", "Boomplay");
-        else if (cmd.contains("chrome")) openApp("com.android.chrome", "Chrome");
-        else if (cmd.contains("record") || cmd.contains("video")) { speak("Sawa, recording video."); startActivity(new Intent(MediaStore.ACTION_VIDEO_CAPTURE)); }
-        else if (cmd.contains("camera") || cmd.contains("photo") || cmd.contains("picture")) { speak("Sawa, opening camera."); startActivity(new Intent(MediaStore.ACTION_IMAGE_CAPTURE)); }
+        if (cmd.contains("record") || cmd.contains("video")) { speak("Sawa, recording video."); startActivity(new Intent(MediaStore.ACTION_VIDEO_CAPTURE)); }
+        else if (cmd.contains("photo") || cmd.contains("picture")) { speak("Sawa, opening camera."); startActivity(new Intent(MediaStore.ACTION_IMAGE_CAPTURE)); }
         else if (cmd.contains("bluetooth")) { speak("Sawa, Bluetooth settings."); startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); }
         else if (cmd.contains("wi-fi") || cmd.contains("wifi")) { speak("Sawa, WiFi settings."); startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); }
         else if (cmd.contains("direction") || cmd.contains("navigate") || cmd.contains("take me to")) {
@@ -136,15 +152,16 @@ public class MainActivity extends Activity {
         else if (cmd.contains("time")) {
             speak("It is " + new SimpleDateFormat("h:mm a", Locale.US).format(new Date()));
         }
+        else if (cmd.contains("open") || cmd.contains("launch") || cmd.contains("start")) openAnyApp(cmd);
         else if (cmd.contains("spectech") || cmd.contains("spec tech")) {
             speak("SpecTech is smart glasses from Nakuru. Attend meetings, join online classes, and use your phone without touching it. See it. Say it. Done.");
         }
         else if (cmd.contains("hello") || cmd.contains("habari") || cmd.contains("hi")) {
-            speak("Habari! I'm here. Say play music, take photo, record video, or call.");
+            speak("Habari! I'm here. Say open WhatsApp, open SIM toolkit, play music, or take photo.");
         }
         else if (cmd.contains("your name")) speak("I'm Aura, your SpecTech assistant.");
         else if (cmd.contains("thank")) speak("Karibu sana.");
-        else speak("Sawa, I heard: " + cmd + ". Try play music, take photo, record video, or call.");
+        else speak("Sawa, I heard: " + cmd + ". Try open WhatsApp, open SIM toolkit, or play music.");
     }
 
     protected void onDestroy() {
