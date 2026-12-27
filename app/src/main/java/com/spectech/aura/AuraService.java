@@ -5,6 +5,8 @@ import android.content.pm.ServiceInfo;
 import android.os.*;
 import android.speech.*;
 import android.speech.tts.*;
+import java.io.*;
+import java.net.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
 public class AuraService extends Service implements RecognitionListener, TextToSpeech.OnInitListener {
@@ -90,26 +92,55 @@ public class AuraService extends Service implements RecognitionListener, TextToS
         reply(cmd, said);
     }
     void reply(String s, String said) {
-        if (s.contains("hello") || s.contains("hi")) say("Hello, good to hear you. How can I help?");
+        if (s.contains("hello") || s.equals("hi")) say("Hello, good to hear you. How can I help?");
         else if (s.contains("time")) say("It is " +
             new SimpleDateFormat("h:mm a", Locale.US).format(new Date()));
-        else if (s.contains("date") || s.contains("day")) say("Today is " +
+        else if (s.contains("date") || s.contains("what day")) say("Today is " +
             new SimpleDateFormat("EEEE, d MMMM", Locale.US).format(new Date()));
         else if (s.contains("turn on") || s.contains("wake")) say("I am awake now. What next?");
-        else if (s.contains("who are you") || s.contains("your name")) say("I am Aura, your assistant.");
+        else if (s.contains("who are you") || s.contains("your name")) say("I am Aura, your smart assistant.");
         else if (s.contains("thank")) say("You are welcome.");
         else if (s.contains("bye") || s.contains("sleep")) say("Okay, I will wait quietly. Call Aura when you need me.");
         else if (s.contains("whatsapp")) openApp("com.whatsapp", "WhatsApp");
         else if (s.contains("tiktok")) openApp("com.zhiliaoapp.musically", "TikTok");
         else if (s.contains("youtube")) openApp("com.google.android.youtube", "YouTube");
-        else if (s.contains("chrome") || s.contains("google")) openApp("com.android.chrome", "Chrome");
+        else if (s.contains("chrome")) openApp("com.android.chrome", "Chrome");
         else if (s.contains("camera")) openApp("com.android.camera", "Camera");
         else if (s.contains("music") || s.contains("boomplay")) openApp("com.afmobi.boomplayer", "Boomplay");
         else if (s.contains("settings")) openApp("com.android.settings", "Settings");
-        else say("I heard you. You said, " + said + ". I am still learning that one.");
+        else askOnline(said);
+    }
+    void askOnline(String question) {
+        speaking = true;
+        send("status", "Thinking");
+        send("aura", "Thinking...");
+        try { sr.stopListening(); } catch (Exception e) {}
+        new Thread(() -> {
+            String answer;
+            try {
+                String prompt = "You are Aura, a friendly voice assistant in Kenya. "
+                    + "Answer in 2 to 3 short spoken sentences. No lists, no markdown. Question: " + question;
+                URL url = new URL("https://text.pollinations.ai/"
+                    + URLEncoder.encode(prompt, "UTF-8") + "?model=openai");
+                HttpURLConnection c = (HttpURLConnection) url.openConnection();
+                c.setConnectTimeout(20000); c.setReadTimeout(30000);
+                BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder(); String line;
+                while ((line = br.readLine()) != null) sb.append(line).append(" ");
+                answer = sb.toString().replace("*", "").replace("#", "").trim();
+                if (answer.length() > 700) answer = answer.substring(0, 700);
+                if (answer.isEmpty()) answer = "I could not get an answer. Try asking again.";
+            } catch (Exception e) {
+                answer = "I need internet for that question. Check your data or WiFi, then ask again.";
+            }
+            String a = answer;
+            h.post(() -> say(a));
+        }).start();
     }
     void openApp(String pkg, String name) {
         Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null && pkg.equals("com.whatsapp"))
+            i = getPackageManager().getLaunchIntentForPackage("com.whatsapp.w4b");
         if (i == null) { say(name + " is not installed on this phone."); return; }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         say("Opening " + name + " now.");
