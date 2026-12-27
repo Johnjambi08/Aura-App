@@ -143,8 +143,9 @@ public class AuraService extends Service implements RecognitionListener, TextToS
             i = getPackageManager().getLaunchIntentForPackage("com.whatsapp.w4b");
         if (i == null) { say(name + " is not installed on this phone."); return; }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                final Intent launch = i;
         say("Opening " + name + " now.");
-        h.postDelayed(() -> { try { startActivity(i); } catch (Exception e) {} }, 1200);
+        h.postDelayed(() -> { try { startActivity(launch); } catch (Exception e) {} }, 1200);
     }
     void say(String text) {
         speaking = true; send("aura", text); send("status", "Aura speaking");
