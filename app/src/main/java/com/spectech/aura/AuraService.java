@@ -1,107 +1,138 @@
 package com.spectech.aura;
-import android.Manifest;
-import android.app.Activity;
-import android.content.*;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.*;
-import android.net.Uri;
-import android.os.*;
-import android.provider.Settings;
-import android.view.*;
-import android.widget.*;
-public class MainActivity extends Activity {
-    TextView status, chat;
-    ScrollView scroll;
-    Cloud cloud;
-    String lastYou = "", lastAura = "";
-    BroadcastReceiver receiver = new BroadcastReceiver() {
-        public void onReceive(Context c, Intent i) {
-            if (i.hasExtra("status")) status.setText(i.getStringExtra("status"));
-            if (i.hasExtra("you")) {
-                String v = i.getStringExtra("you");
-                if (!v.equals(lastYou)) { lastYou = v; add("You: " + v); }
-            }
-            if (i.hasExtra("aura")) {
-                String v = i.getStringExtra("aura");
-                if (!v.equals(lastAura)) { lastAura = v; add("Aura: " + v); }
-            }
-            cloud.level = i.getFloatExtra("level", 0f);
+import android.os.Bundle;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.view.accessibility.AccessibilityEvent;
+import android.widget.Toast;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+public class AuraService extends AccessibilityService implements TextToSpeech.OnInitListener {
+    public static AuraService instance;
+    public static boolean isRunning = false;
+    private SpeechRecognizer recognizer;
+    private TextToSpeech tts;
+    private boolean listening = false;
+    private final Map<String, String> apps = new HashMap<>();
+
+    @Override
+    public void onServiceConnected() {
+        super.onServiceConnected();
+        instance = this;
+        isRunning = true;
+        tts = new TextToSpeech(this, this);
+        apps.put("whatsapp", "com.whatsapp");
+        apps.put("tiktok", "com.zhiliaoapp.musically");
+        apps.put("tik tok", "com.zhiliaoapp.musically");
+        apps.put("google", "com.google.android.googlequicksearchbox");
+        apps.put("chrome", "com.android.chrome");
+        apps.put("youtube", "com.google.android.youtube");
+        apps.put("facebook", "com.facebook.katana");
+        apps.put("instagram", "com.instagram.android");
+        apps.put("telegram", "org.telegram.messenger");
+        apps.put("maps", "com.google.android.apps.maps");
+        apps.put("gmail", "com.google.android.gm");
+        apps.put("play store", "com.android.vending");
+        apps.put("settings", "com.android.settings");
+        apps.put("camera", "com.android.camera");
+        apps.put("photos", "com.google.android.apps.photos");
+        apps.put("gallery", "com.google.android.apps.photos");
+        startListening();
+        Toast.makeText(this, "Aura active", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override public void onInit(int status) {
+        if (status == TextToSpeech.SUCCESS) tts.setLanguage(Locale.US);
+    }
+
+    private void speak(String text) {
+        Toast.makeText(this, "Aura: " + text, Toast.LENGTH_SHORT).show();
+        if (tts != null) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "aura");
+    }
+
+    private void startListening() {
+        if (listening || !SpeechRecognizer.isRecognitionAvailable(this)) return;
+        if (recognizer == null) {
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            recognizer.setRecognitionListener(new RecognitionListener() {
+                public void onResults(Bundle b) {
+                    listening = false;
+                    ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (r != null && !r.isEmpty()) handle(r.get(0).toLowerCase(Locale.US));
+                    startListening();
+                }
+                public void onError(int e) { listening = false; startListening(); }
+                public void onReadyForSpeech(Bundle p) {}
+                public void onBeginningOfSpeech() {}
+                public void onRmsChanged(float v) {}
+                public void onBufferReceived(byte[] b) {}
+                public void onEndOfSpeech() {}
+                public void onPartialResults(Bundle b) {}
+                public void onEvent(int t, Bundle p) {}
+            });
         }
-    };
-    void add(String s) {
-        chat.append(s + "\n\n");
-        scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        try { recognizer.startListening(i); listening = true; } catch (Exception e) { listening = false; }
     }
-    protected void onCreate(Bundle b) {
-        super.onCreate(b);
-        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setPadding(50, 60, 50, 40);
-        root.setBackgroundColor(Color.rgb(5, 8, 20));
-        status = new TextView(this);
-        status.setText("Aura"); status.setTextSize(28);
-        status.setTextColor(Color.WHITE); status.setGravity(Gravity.CENTER);
-        cloud = new Cloud(this);
-        chat = new TextView(this);
-        chat.setTextSize(19); chat.setTextColor(Color.rgb(220, 235, 255));
-        chat.setPadding(20, 20, 20, 20);
-        scroll = new ScrollView(this);
-        scroll.addView(chat);
-        root.addView(status);
-        root.addView(cloud, new LinearLayout.LayoutParams(-1, 620));
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
-        setContentView(root);
-        String[] p = Build.VERSION.SDK_INT >= 33
-            ? new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}
-            : new String[]{Manifest.permission.RECORD_AUDIO};
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(p, 1);
-        else startAura();
-    }
-    void startAura() {
-        Intent i = new Intent(this, AuraService.class);
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
-            try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:" + getPackageName()))); } catch (Exception e) {}
+
+    private void handle(String cmd) {
+        cmd = cmd.replace("aura", "").trim();
+        if (cmd.contains("time")) {
+            speak("It is " + new SimpleDateFormat("h:mm a", Locale.US).format(new Date()));
+            return;
+        }
+        if (cmd.startsWith("open ")) {
+            openApp(cmd.substring(5).trim());
+            return;
+        }
+        for (String name : apps.keySet()) {
+            if (cmd.contains(name)) { openApp(name); return; }
         }
     }
-    public void onRequestPermissionsResult(int r, String[] p, int[] g) {
-        if (g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) startAura();
-    }
-    protected void onResume() {
-        super.onResume();
-        IntentFilter f = new IntentFilter("AURA_UPDATE");
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, RECEIVER_NOT_EXPORTED);
-        else registerReceiver(receiver, f);
-    }
-    protected void onPause() { super.onPause(); try { unregisterReceiver(receiver); } catch (Exception e) {} }
-    static class Cloud extends View {
-        float level = 0;
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        Cloud(Context c) { super(c); setLayerType(LAYER_TYPE_SOFTWARE, null); }
-        protected void onDraw(Canvas cv) {
-            float cx = getWidth() / 2f, cy = getHeight() / 2f;
-            double t = System.currentTimeMillis() / 550.0;
-            level *= 0.92f;
-            float base = Math.min(getWidth(), getHeight()) * 0.30f
-                * (1 + level * 0.45f + 0.05f * (float) Math.sin(t));
-            int[] colors = {Color.rgb(0,180,255), Color.rgb(140,80,255),
-                            Color.rgb(255,80,200), Color.rgb(0,255,220)};
-            paint.setMaskFilter(new BlurMaskFilter(base * 0.55f, BlurMaskFilter.Blur.NORMAL));
-            for (int i = 0; i < 4; i++) {
-                double a = t + i * Math.PI / 2;
-                paint.setColor(colors[i]); paint.setAlpha(150);
-                cv.drawCircle(cx + (float)Math.cos(a) * base * 0.55f,
-                    cy + (float)Math.sin(a) * base * 0.35f + (float)Math.sin(t) * 18,
-                    base * (0.75f + 0.12f * (float)Math.sin(t + i)), paint);
+
+    public boolean openApp(String name) {
+        name = name.toLowerCase(Locale.US).trim();
+        String pkg = apps.get(name);
+        PackageManager pm = getPackageManager();
+        if (pkg == null) {
+            for (android.content.pm.ApplicationInfo a : pm.getInstalledApplications(0)) {
+                String label = pm.getApplicationLabel(a).toString().toLowerCase(Locale.US);
+                if (label.equals(name) || label.contains(name)) { pkg = a.packageName; break; }
             }
-            paint.setColor(Color.WHITE); paint.setAlpha(210);
-            cv.drawCircle(cx, cy + (float)Math.sin(t) * 18, base * 0.38f, paint);
-            postInvalidateDelayed(33);
         }
+        if (pkg != null) {
+            Intent launch = pm.getLaunchIntentForPackage(pkg);
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(launch);
+                speak("Opening " + name);
+                return true;
+            }
+        }
+        speak("I cannot find " + name + " on this phone");
+        return false;
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
+    @Override public void onInterrupt() {}
+    @Override public void onDestroy() {
+        isRunning = false;
+        instance = null;
+        if (recognizer != null) recognizer.destroy();
+        if (tts != null) tts.shutdown();
+        super.onDestroy();
     }
 }
