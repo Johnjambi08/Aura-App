@@ -151,7 +151,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if (cmd.contains("date") || cmd.contains("today")) { speak("Today is " + new SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(new Date())); return; }
         if (cmd.startsWith("open ")) { openApp(cmd.substring(5).trim()); return; }
         for (String name : apps.keySet()) if (cmd.contains(name)) { openApp(name); return; }
-        speak("I heard you say " + spoken + ". Try open WhatsApp, open TikTok, or what time is it");
+        speak("I heard you say " + spoken + ". Try  m  speak("Sorry, I did not catch that properly. Say it again?");
     }
 
     private void openApp(String name) {
