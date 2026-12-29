@@ -3,6 +3,9 @@ package com.spectech.aura;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -32,7 +35,13 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private final Map<String,String> apps = new HashMap<>();
 
     @Override protected void onCreate(Bundle s) {
-        super.onCreate(s);
+        super.onCreate(s);        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            Intent overlay = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(overlay);
+        } else {
+            startService(new Intent(this, BubbleService.class));
+        }
         apps.put("whatsapp","com.whatsapp");
         apps.put("tiktok","com.zhiliaoapp.musically");
         apps.put("tik tok","com.zhiliaoapp.musically");
